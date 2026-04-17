@@ -1,4 +1,6 @@
 .env
+.env.*
+!.env.example
 __pycache__/
 *.pyc
 *.pyo
@@ -6,6 +8,13 @@ __pycache__/
 .venv/
 venv/
 .DS_Store
-*.xlsx
-!tests/fixtures/*.xlsx
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+data/
+*.sqlite
+*.sqlite-journal
+dist/
+build/

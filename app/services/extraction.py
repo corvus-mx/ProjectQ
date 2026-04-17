@@ -1,36 +1,48 @@
+"""OCR + table extraction.
+
+Heavy imports (paddleocr, paddlepaddle, opencv) are done lazily so the API
+server process doesn't need to load them — only the worker does.
+"""
+
 from __future__ import annotations
 
 import io
-from pathlib import Path
-from typing import Optional
+from dataclasses import dataclass
+from typing import Any
 
-from img2table.document import Image
-from img2table.ocr import PaddleOCR
 from openpyxl import Workbook
 
-_ocr: Optional[PaddleOCR] = None
+
+@dataclass(slots=True)
+class ExtractionResult:
+    xlsx_bytes: bytes
+    tables_detected: int
 
 
-def get_ocr(lang: str = "es") -> PaddleOCR:
-    global _ocr
-    if _ocr is None:
-        _ocr = PaddleOCR(lang=lang)
-    return _ocr
+_ocr_cache: dict[str, Any] = {}
 
 
-def image_to_xlsx(
+def _get_ocr(lang: str):  # type: ignore[no-untyped-def]
+    from img2table.ocr import PaddleOCR
+
+    if lang not in _ocr_cache:
+        _ocr_cache[lang] = PaddleOCR(lang=lang)
+    return _ocr_cache[lang]
+
+
+def extract_to_xlsx(
     image_bytes: bytes,
+    *,
     lang: str = "es",
     implicit_rows: bool = True,
     borderless_tables: bool = True,
     min_confidence: int = 50,
-) -> bytes:
-    """Detect every table in `image_bytes` and return a single .xlsx file
-    (one worksheet per detected table)."""
-    doc = Image(src=io.BytesIO(image_bytes))
-    ocr = get_ocr(lang=lang)
+) -> ExtractionResult:
+    from img2table.document import Image
 
-    extracted = doc.extract_tables(
+    doc = Image(src=io.BytesIO(image_bytes))
+    ocr = _get_ocr(lang)
+    tables = doc.extract_tables(
         ocr=ocr,
         implicit_rows=implicit_rows,
         borderless_tables=borderless_tables,
@@ -40,12 +52,12 @@ def image_to_xlsx(
     wb = Workbook()
     wb.remove(wb.active)
 
-    if not extracted:
+    if not tables:
         ws = wb.create_sheet("Tabla_1")
         ws["A1"] = "No se detectó ninguna tabla en la imagen."
     else:
-        for idx, table in enumerate(extracted, start=1):
-            ws = wb.create_sheet(f"Tabla_{idx}")
+        for i, table in enumerate(tables, start=1):
+            ws = wb.create_sheet(f"Tabla_{i}")
             df = table.df
             for col_idx, col_name in enumerate(df.columns, start=1):
                 ws.cell(row=1, column=col_idx, value=str(col_name))
@@ -59,9 +71,4 @@ def image_to_xlsx(
 
     buf = io.BytesIO()
     wb.save(buf)
-    return buf.getvalue()
-
-
-def image_to_xlsx_file(image_path: str | Path, output_path: str | Path, **kwargs) -> None:
-    data = Path(image_path).read_bytes()
-    Path(output_path).write_bytes(image_to_xlsx(data, **kwargs))
+    return ExtractionResult(xlsx_bytes=buf.getvalue(), tables_detected=len(tables))

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Foto → Excel (offline)</title>
+    <title>TableSaaS — Foto → Excel</title>
     <style>
       :root {
         --bg: #0f1115;
@@ -13,181 +13,221 @@
         --muted: #8b93a7;
         --accent: #4f8cff;
         --accent-hover: #3b78f0;
-        --error: #ff6b6b;
+        --ok: #6bd97a;
+        --err: #ff6b6b;
       }
       * { box-sizing: border-box; }
       body {
-        margin: 0;
+        margin: 0; min-height: 100vh;
         font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-        background: var(--bg);
-        color: var(--text);
-        min-height: 100vh;
-        display: flex;
-        justify-content: center;
-        padding: 2rem 1rem;
+        background: var(--bg); color: var(--text);
+        display: flex; justify-content: center; padding: 2rem 1rem;
       }
-      main {
-        width: 100%;
-        max-width: 640px;
-      }
-      h1 { margin: 0 0 0.25rem; font-size: 1.5rem; }
-      p.sub { color: var(--muted); margin: 0 0 1.5rem; }
+      main { width: 100%; max-width: 720px; }
+      h1 { margin: 0 0 0.25rem; font-size: 1.6rem; }
+      h2 { margin: 0 0 0.75rem; font-size: 1.1rem; }
+      .sub { color: var(--muted); margin: 0 0 1.25rem; }
       .card {
-        background: var(--panel);
-        border: 1px solid var(--border);
-        border-radius: 12px;
-        padding: 1.25rem;
-        margin-bottom: 1rem;
+        background: var(--panel); border: 1px solid var(--border);
+        border-radius: 12px; padding: 1.25rem; margin-bottom: 1rem;
       }
       label { display: block; margin-bottom: 0.25rem; font-size: 0.9rem; color: var(--muted); }
-      input[type="file"] {
-        width: 100%;
-        padding: 0.75rem;
-        background: #0b0d12;
-        border: 1px dashed var(--border);
-        border-radius: 8px;
-        color: var(--text);
+      input, select, button {
+        width: 100%; padding: 0.6rem 0.75rem;
+        background: #0b0d12; border: 1px solid var(--border);
+        border-radius: 8px; color: var(--text); font-size: 0.95rem;
       }
-      .row { display: flex; gap: 0.75rem; flex-wrap: wrap; }
-      .row > div { flex: 1 1 180px; }
-      select, input[type="number"] {
-        width: 100%;
-        padding: 0.5rem;
-        background: #0b0d12;
-        border: 1px solid var(--border);
-        border-radius: 6px;
-        color: var(--text);
-      }
-      .checks { display: flex; gap: 1rem; flex-wrap: wrap; margin-top: 0.75rem; }
-      .checks label { display: flex; align-items: center; gap: 0.4rem; color: var(--text); }
+      input[type="file"] { border-style: dashed; }
       button {
-        background: var(--accent);
-        color: white;
-        border: 0;
-        padding: 0.75rem 1.25rem;
-        border-radius: 8px;
-        font-size: 1rem;
-        cursor: pointer;
-        width: 100%;
-        font-weight: 600;
+        background: var(--accent); border: 0; color: white; font-weight: 600; cursor: pointer;
       }
-      button:hover:not(:disabled) { background: var(--accent-hover); }
+      button.secondary { background: transparent; border: 1px solid var(--border); color: var(--muted); }
+      button:hover:not(:disabled) { filter: brightness(1.1); }
       button:disabled { opacity: 0.6; cursor: not-allowed; }
-      #preview { max-width: 100%; border-radius: 8px; margin-top: 0.75rem; display: none; }
-      #status { margin-top: 1rem; min-height: 1.5rem; font-size: 0.95rem; }
-      .err { color: var(--error); }
-      .ok { color: #6bd97a; }
+      .row { display: flex; gap: 0.5rem; }
+      .row > * { flex: 1; }
+      .err { color: var(--err); }
+      .ok { color: var(--ok); }
+      .hidden { display: none; }
+      table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+      th, td { padding: 0.5rem; border-bottom: 1px solid var(--border); text-align: left; }
+      .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; }
+      .badge.queued { background: #2e3140; color: #cfd3e0; }
+      .badge.processing { background: #2b3a55; color: #8fb4ff; }
+      .badge.completed { background: #1f3a2a; color: var(--ok); }
+      .badge.failed { background: #3b1f24; color: var(--err); }
       .spinner {
-        display: inline-block;
-        width: 14px; height: 14px;
-        border: 2px solid var(--muted);
-        border-top-color: var(--accent);
-        border-radius: 50%;
-        animation: spin 0.8s linear infinite;
-        vertical-align: middle;
-        margin-right: 0.5rem;
+        display: inline-block; width: 12px; height: 12px;
+        border: 2px solid var(--muted); border-top-color: var(--accent);
+        border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: middle;
       }
       @keyframes spin { to { transform: rotate(360deg); } }
+      a.download { color: var(--accent); text-decoration: none; }
+      a.download:hover { text-decoration: underline; }
     </style>
   </head>
   <body>
     <main>
-      <h1>Foto de tabla → Excel</h1>
-      <p class="sub">100% offline tras la descarga inicial de modelos. Gratis y open source.</p>
+      <h1>TableSaaS</h1>
+      <p class="sub">Foto de tabla manuscrita → Excel. OCR offline, API-first, multi-tenant.</p>
 
-      <form id="f" class="card">
-        <label for="file">Foto de la tabla (JPG, PNG, WEBP)</label>
-        <input id="file" name="file" type="file" accept="image/*" required />
-        <img id="preview" alt="" />
+      <section id="authSection" class="card">
+        <h2>Acceso</h2>
+        <div class="row">
+          <input id="email" type="email" placeholder="email" autocomplete="email" />
+          <input id="password" type="password" placeholder="password" autocomplete="current-password" />
+        </div>
+        <div class="row" style="margin-top: 0.5rem;">
+          <button id="btnLogin">Entrar</button>
+          <button id="btnRegister" class="secondary">Registrar</button>
+        </div>
+        <p id="authStatus" class="sub" style="margin-top: 0.5rem;"></p>
+      </section>
 
-        <div class="row" style="margin-top: 0.75rem;">
-          <div>
-            <label for="lang">Idioma del texto</label>
-            <select id="lang" name="lang">
+      <section id="appSection" class="hidden">
+        <div class="card">
+          <h2>Perfil</h2>
+          <p id="profile" class="sub"></p>
+          <p id="usage" class="sub"></p>
+          <button id="btnLogout" class="secondary">Cerrar sesión</button>
+        </div>
+
+        <div class="card">
+          <h2>Nueva conversión</h2>
+          <label for="file">Foto de la tabla</label>
+          <input id="file" type="file" accept="image/*" />
+          <div class="row" style="margin-top: 0.5rem;">
+            <select id="lang">
               <option value="es" selected>Español</option>
               <option value="en">Inglés</option>
               <option value="pt">Portugués</option>
               <option value="fr">Francés</option>
               <option value="de">Alemán</option>
             </select>
+            <button id="btnUpload">Convertir</button>
           </div>
-          <div>
-            <label for="min_confidence">Confianza mínima (0-100)</label>
-            <input id="min_confidence" name="min_confidence" type="number" min="0" max="100" value="50" />
-          </div>
+          <p id="uploadStatus" class="sub" style="margin-top: 0.5rem;"></p>
         </div>
 
-        <div class="checks">
-          <label><input type="checkbox" id="borderless" name="borderless" checked /> Detectar tablas sin bordes</label>
-          <label><input type="checkbox" id="implicit_rows" name="implicit_rows" checked /> Filas implícitas</label>
+        <div class="card">
+          <h2>Conversiones recientes</h2>
+          <table id="convTable"><thead><tr>
+            <th>Archivo</th><th>Estado</th><th>Tablas</th><th>Acción</th>
+          </tr></thead><tbody></tbody></table>
+          <button id="btnRefresh" class="secondary" style="margin-top: 0.75rem;">Actualizar</button>
         </div>
-
-        <button type="submit" id="btn" style="margin-top: 1rem;">Convertir a Excel</button>
-        <div id="status"></div>
-      </form>
+      </section>
 
       <p class="sub" style="font-size: 0.8rem;">
-        Motor: <strong>img2table</strong> + <strong>PaddleOCR</strong> (Apache 2.0 / Apache 2.0).
-        Primera conversión descarga los modelos (~15 MB); después funciona sin internet.
+        API: <a href="/docs" style="color: var(--accent)">/docs</a> · Health: <a href="/readyz" style="color: var(--accent)">/readyz</a>
       </p>
     </main>
 
     <script>
-      const fileInput = document.getElementById("file");
-      const preview = document.getElementById("preview");
-      const form = document.getElementById("f");
-      const btn = document.getElementById("btn");
-      const statusEl = document.getElementById("status");
+      const TOKEN_KEY = "tsaas_token";
+      let pollTimer = null;
 
-      fileInput.addEventListener("change", () => {
-        const f = fileInput.files?.[0];
-        if (!f) { preview.style.display = "none"; return; }
-        preview.src = URL.createObjectURL(f);
-        preview.style.display = "block";
-      });
+      const $ = (id) => document.getElementById(id);
+      const setText = (el, txt, cls) => { el.textContent = txt; el.className = "sub " + (cls || ""); };
+      const token = () => localStorage.getItem(TOKEN_KEY);
+      const saveToken = (t) => localStorage.setItem(TOKEN_KEY, t);
+      const clearToken = () => localStorage.removeItem(TOKEN_KEY);
 
-      form.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        statusEl.innerHTML = '<span class="spinner"></span> Procesando… (la primera vez tarda más por la descarga de modelos)';
-        statusEl.className = "";
-        btn.disabled = true;
-
-        const fd = new FormData();
-        fd.append("file", fileInput.files[0]);
-        fd.append("lang", document.getElementById("lang").value);
-        fd.append("borderless", document.getElementById("borderless").checked ? "true" : "false");
-        fd.append("implicit_rows", document.getElementById("implicit_rows").checked ? "true" : "false");
-        fd.append("min_confidence", document.getElementById("min_confidence").value);
-
-        try {
-          const res = await fetch("/api/convert", { method: "POST", body: fd });
-          if (!res.ok) {
-            const err = await res.json().catch(() => ({ detail: res.statusText }));
-            throw new Error(err.detail || "Error desconocido");
-          }
-          const blob = await res.blob();
-          const cd = res.headers.get("Content-Disposition") || "";
-          const match = cd.match(/filename="?([^"]+)"?/);
-          const name = match ? match[1] : "tabla.xlsx";
-
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = name;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          URL.revokeObjectURL(url);
-
-          statusEl.textContent = "Listo. Excel descargado.";
-          statusEl.className = "ok";
-        } catch (err) {
-          statusEl.textContent = "Error: " + err.message;
-          statusEl.className = "err";
-        } finally {
-          btn.disabled = false;
+      async function api(path, opts = {}) {
+        const headers = opts.headers || {};
+        if (token()) headers["Authorization"] = "Bearer " + token();
+        if (opts.json !== undefined) {
+          headers["Content-Type"] = "application/json";
+          opts.body = JSON.stringify(opts.json);
+          delete opts.json;
         }
+        const res = await fetch(path, { ...opts, headers });
+        if (res.status === 204) return null;
+        const ctype = res.headers.get("content-type") || "";
+        const body = ctype.includes("application/json") ? await res.json() : await res.text();
+        if (!res.ok) {
+          const msg = body?.error?.message || body?.message || res.statusText;
+          throw new Error(msg);
+        }
+        return body;
+      }
+
+      async function refreshProfile() {
+        const me = await api("/v1/users/me");
+        const usage = await api("/v1/users/me/usage");
+        $("profile").textContent = `${me.email} · plan ${me.plan}`;
+        const quota = usage.monthly_quota === null ? "∞" : usage.monthly_quota;
+        $("usage").textContent = `Uso del mes: ${usage.used_this_month} / ${quota}`;
+      }
+
+      async function loadConversions() {
+        const data = await api("/v1/conversions?limit=20");
+        const tbody = $("convTable").querySelector("tbody");
+        tbody.innerHTML = "";
+        for (const c of data.items) {
+          const tr = document.createElement("tr");
+          const action = c.status === "completed"
+            ? `<a class="download" href="/v1/conversions/${c.id}/download" target="_blank">Descargar</a>`
+            : (c.status === "failed" ? `<span class="err">${c.error_message || "error"}</span>` : "—");
+          tr.innerHTML = `
+            <td>${escapeHtml(c.input_filename)}</td>
+            <td><span class="badge ${c.status}">${c.status}</span></td>
+            <td>${c.tables_detected ?? "—"}</td>
+            <td>${action}</td>`;
+          tbody.appendChild(tr);
+        }
+        const pending = data.items.some((c) => c.status === "queued" || c.status === "processing");
+        if (pending && !pollTimer) pollTimer = setInterval(loadConversions, 3000);
+        if (!pending && pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      }
+
+      function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      }
+
+      function showApp() {
+        $("authSection").classList.add("hidden");
+        $("appSection").classList.remove("hidden");
+        refreshProfile().catch((e) => setText($("authStatus"), e.message, "err"));
+        loadConversions().catch((e) => setText($("uploadStatus"), e.message, "err"));
+      }
+
+      function showAuth() {
+        $("appSection").classList.add("hidden");
+        $("authSection").classList.remove("hidden");
+      }
+
+      async function doAuth(path) {
+        setText($("authStatus"), "Procesando…");
+        try {
+          const data = await api(path, { method: "POST", json: { email: $("email").value, password: $("password").value } });
+          saveToken(data.access_token);
+          showApp();
+        } catch (e) { setText($("authStatus"), e.message, "err"); }
+      }
+
+      $("btnLogin").addEventListener("click", () => doAuth("/v1/auth/login"));
+      $("btnRegister").addEventListener("click", () => doAuth("/v1/auth/register"));
+      $("btnLogout").addEventListener("click", () => { clearToken(); showAuth(); });
+      $("btnRefresh").addEventListener("click", () => loadConversions().catch((e) => setText($("uploadStatus"), e.message, "err")));
+
+      $("btnUpload").addEventListener("click", async () => {
+        const f = $("file").files[0];
+        if (!f) { setText($("uploadStatus"), "Selecciona una imagen.", "err"); return; }
+        const fd = new FormData();
+        fd.append("file", f);
+        fd.append("lang", $("lang").value);
+        setText($("uploadStatus"), "Subiendo…");
+        try {
+          await api("/v1/conversions", { method: "POST", body: fd });
+          setText($("uploadStatus"), "Conversión en cola.", "ok");
+          $("file").value = "";
+          refreshProfile();
+          loadConversions();
+        } catch (e) { setText($("uploadStatus"), e.message, "err"); }
       });
+
+      if (token()) showApp(); else showAuth();
     </script>
   </body>
 </html>

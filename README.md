@@ -1,67 +1,194 @@
-# Foto de tabla manuscrita → Excel (offline, gratis)
+# TableSaaS
 
-Convierte una foto de una tabla rellenada a mano en un archivo `.xlsx`.
-100% local, 100% open source, 100% gratis.
+**MVP SaaS** para convertir fotos de tablas manuscritas en archivos Excel.
+Backend API-first, OCR offline (PaddleOCR), multi-tenant con auth + API keys,
+y procesamiento async en background.
 
-## Stack
+## Arquitectura
 
-| Componente     | Rol                                          | Licencia   |
-|----------------|----------------------------------------------|------------|
-| **PaddleOCR**  | OCR (incluye manuscrito, multi‑idioma)       | Apache 2.0 |
-| **img2table**  | Detección de estructura de tablas + OCR glue | MIT        |
-| **openpyxl**   | Generación del `.xlsx`                       | MIT        |
-| **FastAPI**    | API web + frontend estático                  | MIT        |
-| **OpenCV**     | Preprocesado de imagen (viene con img2table) | Apache 2.0 |
+```
+                            ┌────────────────┐
+      usuario / integración ─┤  FastAPI (API) │──┐
+                            └────────────────┘   │ enqueue
+                                    │           ▼
+                            ┌────────────────┐  ┌────────────┐
+                            │  PostgreSQL    │◄─┤  Redis +   │
+                            │  (users,       │  │  ARQ queue │
+                            │   conversions) │  └────────────┘
+                            └────────────────┘           │
+                                    │                    ▼
+                                    │            ┌──────────────┐
+                                    └────────────┤   Worker     │
+                                                 │ (PaddleOCR + │
+                                                 │  img2table)  │
+                                                 └──────┬───────┘
+                                                        │
+                                               ┌────────▼─────────┐
+                                               │ Storage          │
+                                               │ (local / S3 /    │
+                                               │  MinIO)          │
+                                               └──────────────────┘
+```
 
-Tras la primera ejecución (descarga modelos ~15 MB), la app funciona **sin
-conexión a internet**. No envía datos a ningún servidor.
+### Componentes
 
-## Instalar
+| Capa | Tecnología | Por qué |
+|---|---|---|
+| API | FastAPI + Pydantic v2 | Async, OpenAPI auto, tipos estrictos |
+| Auth | JWT (PyJWT) + Argon2 | Stateless, password hashing moderno |
+| Programática | API keys con hash SHA-256 | Un secreto por cliente, revocables |
+| DB | PostgreSQL + SQLAlchemy 2 async | Estándar, migraciones con Alembic |
+| Queue | ARQ sobre Redis | Async nativo, más simple que Celery |
+| Storage | Local / S3 (boto3) / MinIO | Adaptador swapeable — dev local, prod S3 |
+| OCR | PaddleOCR (Apache 2.0) | Mejor open source para manuscrito multi-idioma |
+| Tabla | img2table (MIT) | Detección de estructura + export a Excel |
+| Frontend | HTML mínimo + vanilla JS | MVP — reemplazar con Next/React cuando toque |
+| Logs | structlog | JSON estructurado, request IDs |
+| Observabilidad | `/healthz`, `/readyz`, X-Request-ID | Kubernetes-ready |
+
+## Estructura del repo
+
+```
+app/
+  core/        config, logging, security (JWT + Argon2 + API keys), errores
+  db/          SQLAlchemy Base, sesión async, modelos
+  schemas/     Pydantic request/response
+  services/    storage adapter, extracción OCR, cuotas
+  workers/     ARQ worker + tasks (process_conversion)
+  api/
+    deps.py    FastAPI dependencies (auth, db, arq)
+    routes/    auth, users, conversions, api_keys, health
+  main.py      app factory
+  static/      frontend estático
+alembic/       migraciones
+tests/         pytest + httpx ASGITransport
+Dockerfile.api
+Dockerfile.worker
+docker-compose.yml
+pyproject.toml
+Makefile
+```
+
+## Correr en local
+
+**Con Docker Compose** (recomendado — todo en un comando):
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+cp .env.example .env
+docker compose up --build
 ```
 
-> En Apple Silicon, si `paddlepaddle` falla, instala la rueda específica:
-> `pip install paddlepaddle==2.6.1 -f https://www.paddlepaddle.org.cn/whl/mac/cpu/develop.html`
+Abre <http://localhost:8000>.
 
-## Usar (web)
+**Sin Docker** (solo si ya tienes Postgres + Redis):
 
 ```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+pip install -e ".[dev,ocr]"
+cp .env.example .env
+# Ajusta DATABASE_URL, REDIS_URL, JWT_SECRET en .env
+alembic upgrade head
+
+# Terminal 1
+uvicorn app.main:app --reload
+
+# Terminal 2
+arq app.workers.worker.WorkerSettings
 ```
 
-Abre <http://localhost:8000>, sube la foto, descarga el `.xlsx`.
+## API
 
-## Usar (línea de comandos / script)
+Documentación interactiva en `/docs` (Swagger) y `/redoc`.
 
-```python
-from app.extraction import image_to_xlsx_file
+### Flujo básico
 
-image_to_xlsx_file("mi_foto.jpg", "salida.xlsx", lang="es")
+```bash
+# 1. Registrar
+curl -X POST http://localhost:8000/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"u@ex.com","password":"supersecret123"}'
+# → {"access_token": "eyJ...", ...}
+
+# 2. Subir foto (devuelve 202 + conversion_id)
+TOKEN=eyJ...
+curl -X POST http://localhost:8000/v1/conversions \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@tabla.jpg" -F "lang=es"
+# → {"id":"abc…","status":"queued",...}
+
+# 3. Consultar estado
+curl -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8000/v1/conversions/abc…
+
+# 4. Descargar cuando status=completed
+curl -OJ -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8000/v1/conversions/abc…/download
 ```
 
-## Parámetros que puedes ajustar
+### API keys (uso programático)
 
-| Parámetro           | Descripción                                                          | Default |
-|---------------------|----------------------------------------------------------------------|---------|
-| `lang`              | Idioma OCR (`es`, `en`, `pt`, `fr`, `de`, ...)                       | `es`    |
-| `borderless_tables` | Detectar tablas sin bordes visibles                                  | `True`  |
-| `implicit_rows`     | Inferir separaciones de filas no dibujadas                           | `True`  |
-| `min_confidence`    | Umbral de confianza OCR (0–100). Más alto = menos texto, más limpio. | `50`    |
+```bash
+# Crear (la plaintext key sólo aparece una vez)
+curl -X POST http://localhost:8000/v1/api-keys \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"prod"}'
+# → {"id":"…","key":"tsk_XYZ...","key_prefix":"tsk_XYZ…",...}
 
-## Consejos para mejores resultados
+# Usar como alternativa al JWT
+curl -H "X-API-Key: tsk_XYZ..." http://localhost:8000/v1/users/me
+```
 
-- Buena luz, foto perpendicular (no inclinada).
-- La letra no tiene que ser bonita, pero sí legible.
-- Si la tabla no tiene líneas, deja `borderless_tables=True`.
-- Si sale texto con mucho ruido, sube `min_confidence` a 70–80.
+## Planes y cuotas
 
-## ¿Por qué no usar una API en la nube (ChatGPT, Claude, Gemini)?
+Configurables vía env (`.env.example`):
 
-Porque pediste **gratis + offline**. Esta stack cubre ambos requisitos. Si en
-el futuro quieres precisión aún mayor en manuscrita compleja, se puede
-añadir un backend opcional con `TrOCR` (Microsoft, también offline) o una
-LLM con visión — pero el default seguirá siendo offline.
+| Plan | Conversiones/mes |
+|---|---|
+| `free` | 10 |
+| `pro` | 1000 |
+| `enterprise` | ilimitado |
+
+La cuota se valida en cada POST `/v1/conversions` y devuelve `402 quota_exceeded`
+cuando se agota. Los conteos se miden por mes calendario UTC.
+
+## Desarrollo
+
+```bash
+make install       # instala deps dev + ocr
+make test          # corre pytest (usa SQLite in-memory, sin Docker)
+make lint          # ruff
+make typecheck     # mypy
+make up            # solo dependencias (postgres/redis/minio)
+make api           # uvicorn reload
+make worker        # arq worker
+make migrate       # alembic upgrade head
+make revision msg="add thing"   # autogenera migración
+```
+
+## Seguridad
+
+- Passwords: Argon2id (OWASP recomendado), nunca en plaintext.
+- API keys: sólo se guarda SHA-256, prefijo visible para UI (`tsk_XYZ…`).
+- JWT con TTL corto (60 min por defecto) — rotar `JWT_SECRET` rota toda la flota.
+- SQL inyección: SQLAlchemy 2 con parámetros (nunca f-string en queries).
+- Path traversal: el adaptador local valida que las claves no escapen el base path.
+- Tamaño máximo de upload configurable (default 25 MB).
+
+## Pendientes para producción
+
+MVP ≠ listo-para-vender. Checklist antes de abrir a usuarios pagos:
+
+- [ ] Billing real (Stripe webhooks → actualiza `users.plan`).
+- [ ] Verificación de email + recuperación de contraseña.
+- [ ] Rate limiting por IP y por API key (ej. `slowapi` o Redis + token bucket).
+- [ ] TLS + reverse proxy (Caddy/nginx/Traefik).
+- [ ] Backups automáticos de Postgres + lifecycle S3.
+- [ ] Métricas/trazas (Prometheus + OpenTelemetry).
+- [ ] Panel admin (ver usuarios, desactivar, ver logs de conversión).
+- [ ] Términos de servicio + política de privacidad (sobre todo por datos manuscritos).
+- [ ] Borrado automático de archivos de input tras N días.
+- [ ] GPU en worker si se escala (PaddleOCR soporta CUDA).
+
+## Licencia
+
+Código: MIT. Stack OCR: Apache 2.0.

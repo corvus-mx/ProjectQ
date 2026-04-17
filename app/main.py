@@ -1,68 +1,92 @@
 from __future__ import annotations
 
-import io
+import time
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+import structlog
+from arq import create_pool
+from arq.connections import RedisSettings
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.extraction import image_to_xlsx
+from app.api.routes import api_keys, auth, conversions, health, users
+from app.core.config import get_settings
+from app.core.errors import register_exception_handlers
+from app.core.logging import configure_logging, get_logger
 
-app = FastAPI(title="Tabla Manuscrita → Excel")
-
+log = get_logger(__name__)
 STATIC_DIR = Path(__file__).parent / "static"
-ALLOWED_MIME = {"image/jpeg", "image/png", "image/webp", "image/bmp", "image/tiff"}
-MAX_BYTES = 25 * 1024 * 1024
 
 
-@app.get("/")
-def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
-
-
-@app.post("/api/convert")
-async def convert(
-    file: UploadFile = File(...),
-    lang: str = Form("es"),
-    borderless: bool = Form(True),
-    implicit_rows: bool = Form(True),
-    min_confidence: int = Form(50),
-) -> StreamingResponse:
-    if file.content_type not in ALLOWED_MIME:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Formato no soportado: {file.content_type}. Usa JPG, PNG, WEBP, BMP o TIFF.",
-        )
-
-    data = await file.read()
-    if len(data) == 0:
-        raise HTTPException(status_code=400, detail="El archivo está vacío.")
-    if len(data) > MAX_BYTES:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Archivo demasiado grande ({len(data)} bytes). Máximo {MAX_BYTES} bytes.",
-        )
-
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    configure_logging()
+    settings = get_settings()
+    app.state.arq = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+    log.info("app_startup", env=settings.env)
     try:
-        xlsx_bytes = image_to_xlsx(
-            data,
-            lang=lang,
-            implicit_rows=implicit_rows,
-            borderless_tables=borderless,
-            min_confidence=min_confidence,
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Error procesando imagen: {exc}")
+        yield
+    finally:
+        if getattr(app.state, "arq", None) is not None:
+            await app.state.arq.close()
+        from app.db.session import dispose_engine
 
-    original = Path(file.filename or "tabla").stem or "tabla"
-    download_name = f"{original}.xlsx"
+        await dispose_engine()
+        log.info("app_shutdown")
 
-    return StreamingResponse(
-        io.BytesIO(xlsx_bytes),
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f'attachment; filename="{download_name}"'},
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(
+        title="TableSaaS API",
+        version="0.1.0",
+        description="Convierte fotos de tablas manuscritas en Excel.",
+        lifespan=lifespan,
+        docs_url="/docs",
+        redoc_url="/redoc",
     )
 
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    @app.middleware("http")
+    async def _request_context(request: Request, call_next):  # type: ignore[no-untyped-def]
+        request_id = request.headers.get("X-Request-ID", uuid.uuid4().hex)
+        structlog.contextvars.bind_contextvars(request_id=request_id, path=request.url.path)
+        started = time.monotonic()
+        try:
+            response = await call_next(request)
+            response.headers["X-Request-ID"] = request_id
+            log.info("request", method=request.method, status=response.status_code, ms=int((time.monotonic() - started) * 1000))
+            return response
+        finally:
+            structlog.contextvars.clear_contextvars()
+
+    register_exception_handlers(app)
+
+    app.include_router(health.router)
+    app.include_router(auth.router, prefix="/v1")
+    app.include_router(users.router, prefix="/v1")
+    app.include_router(conversions.router, prefix="/v1")
+    app.include_router(api_keys.router, prefix="/v1")
+
+    @app.get("/", include_in_schema=False)
+    def _index() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html")
+
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+    return app
+
+
+app = create_app()
