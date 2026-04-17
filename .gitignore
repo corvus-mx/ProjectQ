@@ -1,0 +1,11 @@
+.env
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.venv/
+venv/
+.DS_Store
+*.xlsx
+!tests/fixtures/*.xlsx
+.pytest_cache/
