@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.db.models import Conversion, ConversionStatus
 from app.db.session import session_scope
@@ -49,7 +50,7 @@ async def process_conversion(_ctx: dict[str, Any], conversion_id: str) -> None:
             conv.output_storage_key = output_key
             conv.tables_detected = result.tables_detected
             conv.processing_ms = elapsed_ms
-            conv.completed_at = datetime.now(timezone.utc)
+            conv.completed_at = datetime.now(UTC)
 
         log.info(
             "conversion_completed",
@@ -64,4 +65,53 @@ async def process_conversion(_ctx: dict[str, Any], conversion_id: str) -> None:
             conv = res.scalar_one()
             conv.status = ConversionStatus.failed
             conv.error_message = str(exc)[:2000]
-            conv.completed_at = datetime.now(timezone.utc)
+            conv.completed_at = datetime.now(UTC)
+
+
+async def cleanup_expired_files(_ctx: dict[str, Any]) -> dict[str, int]:
+    """Delete input files past input_retention_days and outputs past output_retention_days.
+
+    Preserves the DB rows — only the blobs are purged — so audit trails and
+    usage counts stay intact. Storage keys on rows are cleared.
+    """
+    settings = get_settings()
+    now = datetime.now(UTC)
+    input_cutoff = now - timedelta(days=settings.input_retention_days)
+    output_cutoff = now - timedelta(days=settings.output_retention_days)
+    storage = get_storage()
+    purged_inputs = purged_outputs = 0
+
+    async with session_scope() as db:
+        inputs = await db.execute(
+            select(Conversion).where(
+                Conversion.input_storage_key.is_not(None),
+                Conversion.created_at < input_cutoff,
+            )
+        )
+        for conv in inputs.scalars().all():
+            try:
+                await storage.delete(conv.input_storage_key)
+            except Exception as exc:
+                log.warning("input_delete_failed", id=conv.id, error=str(exc))
+                continue
+            conv.input_storage_key = ""
+            purged_inputs += 1
+
+        outputs = await db.execute(
+            select(Conversion).where(
+                Conversion.output_storage_key.is_not(None),
+                Conversion.completed_at.is_not(None),
+                Conversion.completed_at < output_cutoff,
+            )
+        )
+        for conv in outputs.scalars().all():
+            try:
+                await storage.delete(conv.output_storage_key)
+            except Exception as exc:
+                log.warning("output_delete_failed", id=conv.id, error=str(exc))
+                continue
+            conv.output_storage_key = None
+            purged_outputs += 1
+
+    log.info("retention_cleanup_done", inputs=purged_inputs, outputs=purged_outputs)
+    return {"inputs": purged_inputs, "outputs": purged_outputs}

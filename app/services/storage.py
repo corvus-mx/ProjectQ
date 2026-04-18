@@ -3,14 +3,14 @@ from __future__ import annotations
 import asyncio
 import uuid
 from abc import ABC, abstractmethod
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from app.core.config import Settings, get_settings
 
 
 def new_storage_key(prefix: str, filename: str) -> str:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     token = uuid.uuid4().hex
     safe_name = Path(filename).name.replace("/", "_").replace("\\", "_")
     return f"{prefix}/{now:%Y/%m/%d}/{token}-{safe_name}"
@@ -118,5 +118,8 @@ def get_storage() -> Storage:
     global _storage
     if _storage is None:
         s = get_settings()
-        _storage = LocalStorage(s.storage_local_path) if s.storage_backend == "local" else S3Storage(s)
+        if s.storage_backend == "local":
+            _storage = LocalStorage(s.storage_local_path)
+        else:
+            _storage = S3Storage(s)
     return _storage

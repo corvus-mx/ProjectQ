@@ -54,7 +54,9 @@ class ValidationError(AppError):
     code = "validation_error"
 
 
-def _error_response(code: str, message: str, status_code: int, details: object = None) -> JSONResponse:
+def _error_response(
+    code: str, message: str, status_code: int, details: object = None
+) -> JSONResponse:
     body: dict[str, object] = {"error": {"code": code, "message": message}}
     if details is not None:
         body["error"]["details"] = details  # type: ignore[index]

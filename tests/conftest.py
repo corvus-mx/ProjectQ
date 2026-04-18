@@ -15,16 +15,19 @@ os.environ["STORAGE_LOCAL_PATH"] = "./data/test-storage"
 
 
 @pytest.fixture(autouse=True)
-async def _reset_db() -> AsyncIterator[None]:
+async def _reset_state() -> AsyncIterator[None]:
+    from app.core.rate_limit import limiter
     from app.db import models  # noqa: F401 -- populate Base.metadata
     from app.db.base import Base
     from app.db.session import dispose_engine, get_engine
 
+    limiter.reset()
     engine = get_engine()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     yield
+    limiter.reset()
     await dispose_engine()
 
 

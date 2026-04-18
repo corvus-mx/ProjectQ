@@ -9,13 +9,13 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base, TimestampMixin, UUIDPKMixin
 
 
-class Plan(str, enum.Enum):
+class Plan(enum.StrEnum):
     free = "free"
     pro = "pro"
     enterprise = "enterprise"
 
 
-class ConversionStatus(str, enum.Enum):
+class ConversionStatus(enum.StrEnum):
     queued = "queued"
     processing = "processing"
     completed = "completed"
@@ -29,14 +29,15 @@ class User(UUIDPKMixin, TimestampMixin, Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     full_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     plan: Mapped[Plan] = mapped_column(
         Enum(Plan, name="plan"), default=Plan.free, nullable=False
     )
 
-    api_keys: Mapped[list["ApiKey"]] = relationship(
+    api_keys: Mapped[list[ApiKey]] = relationship(
         back_populates="user", cascade="all, delete-orphan", lazy="selectin"
     )
-    conversions: Mapped[list["Conversion"]] = relationship(
+    conversions: Mapped[list[Conversion]] = relationship(
         back_populates="user", cascade="all, delete-orphan", lazy="noload"
     )
 

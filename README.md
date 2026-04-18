@@ -178,16 +178,49 @@ make revision msg="add thing"   # autogenera migración
 
 MVP ≠ listo-para-vender. Checklist antes de abrir a usuarios pagos:
 
+- [x] Rate limiting por IP (slowapi; configurable en `.env`).
+- [x] Borrado automático de archivos viejos (`cleanup_expired_files` cron en ARQ).
+- [x] Endpoints admin (`/v1/admin/users`, `/v1/admin/conversions`).
+- [x] CI con GitHub Actions (ruff + mypy + pytest + docker build).
 - [ ] Billing real (Stripe webhooks → actualiza `users.plan`).
 - [ ] Verificación de email + recuperación de contraseña.
-- [ ] Rate limiting por IP y por API key (ej. `slowapi` o Redis + token bucket).
+- [ ] Rate limit por API key además de IP.
 - [ ] TLS + reverse proxy (Caddy/nginx/Traefik).
 - [ ] Backups automáticos de Postgres + lifecycle S3.
 - [ ] Métricas/trazas (Prometheus + OpenTelemetry).
-- [ ] Panel admin (ver usuarios, desactivar, ver logs de conversión).
 - [ ] Términos de servicio + política de privacidad (sobre todo por datos manuscritos).
-- [ ] Borrado automático de archivos de input tras N días.
 - [ ] GPU en worker si se escala (PaddleOCR soporta CUDA).
+
+## Admin
+
+Para promover un usuario a admin (no hay endpoint — por diseño):
+
+```bash
+docker compose exec postgres psql -U tablesaas -d tablesaas \
+  -c "UPDATE users SET is_admin = true WHERE email = 'tu@email.com';"
+```
+
+Luego los endpoints bajo `/v1/admin/*` se abren con el mismo JWT.
+
+## Retention
+
+Configurable vía env:
+
+| Variable | Default | Qué hace |
+|---|---|---|
+| `INPUT_RETENTION_DAYS` | 30 | Borra imagen original tras N días (fila se conserva) |
+| `OUTPUT_RETENTION_DAYS` | 90 | Borra Excel generado tras N días |
+
+El worker corre `cleanup_expired_files` todos los días a las 03:17 UTC.
+
+## Rate limiting
+
+| Variable | Default | Qué hace |
+|---|---|---|
+| `RATE_LIMIT_ENABLED` | `true` | Master switch |
+| `RATE_LIMIT_AUTH_PER_MINUTE` | 10 | Register/login por IP |
+| `RATE_LIMIT_ANON_PER_MINUTE` | 30 | Resto anónimos |
+| `RATE_LIMIT_USER_PER_MINUTE` | 120 | Usuarios autenticados (por ahora aplica por IP) |
 
 ## Licencia
 

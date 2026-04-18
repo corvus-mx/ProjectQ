@@ -15,6 +15,7 @@ class UserOut(BaseModel):
     full_name: str | None
     plan: Plan
     is_active: bool
+    is_admin: bool = False
     created_at: datetime
 
 

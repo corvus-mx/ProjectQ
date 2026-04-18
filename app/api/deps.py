@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Annotated
 
 import jwt
@@ -46,9 +46,12 @@ async def _user_from_bearer(token: str, db: AsyncSession) -> User:
 
 async def _user_from_api_key(key: str, db: AsyncSession) -> User:
     key_hash = hash_api_key(key)
-    res = await db.execute(
-        select(ApiKey, User).join(User, ApiKey.user_id == User.id).where(ApiKey.key_hash == key_hash)
+    stmt = (
+        select(ApiKey, User)
+        .join(User, ApiKey.user_id == User.id)
+        .where(ApiKey.key_hash == key_hash)
     )
+    res = await db.execute(stmt)
     row = res.first()
     if row is None:
         raise AuthError("API key inválida.", code="invalid_api_key")
@@ -57,7 +60,7 @@ async def _user_from_api_key(key: str, db: AsyncSession) -> User:
         raise AuthError("API key revocada.", code="revoked_api_key")
     if not user.is_active:
         raise AuthError("Usuario inactivo.", code="inactive_user")
-    api_key.last_used_at = datetime.now(timezone.utc)
+    api_key.last_used_at = datetime.now(UTC)
     await db.flush()
     return user
 
@@ -77,6 +80,17 @@ async def get_current_user(
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+async def get_admin_user(user: CurrentUser) -> User:
+    if not user.is_admin:
+        from app.core.errors import PermissionDeniedError
+
+        raise PermissionDeniedError("Se requiere rol admin.", code="admin_required")
+    return user
+
+
+AdminUser = Annotated[User, Depends(get_admin_user)]
 
 
 async def get_arq(request: Request) -> ArqRedis:

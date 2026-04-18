@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from arq import cron
 from arq.connections import RedisSettings
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging
-from app.workers.tasks import process_conversion
+from app.workers.tasks import cleanup_expired_files, process_conversion
 
 
 async def startup(_ctx: dict[str, Any]) -> None:
@@ -20,14 +21,13 @@ async def shutdown(_ctx: dict[str, Any]) -> None:
 
 
 class WorkerSettings:
-    functions = [process_conversion]
+    functions = [process_conversion, cleanup_expired_files]
     on_startup = startup
     on_shutdown = shutdown
     max_jobs = 2
     job_timeout = 600
 
-    @staticmethod
-    def _redis_settings() -> RedisSettings:
-        return RedisSettings.from_dsn(get_settings().redis_url)
+    # Every day at 03:17 UTC. Change via env / fork as needed.
+    cron_jobs = [cron(cleanup_expired_files, hour=3, minute=17, keep_result=0)]
 
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, status
 from sqlalchemy import select
@@ -56,5 +56,5 @@ async def revoke_api_key(key_id: str, user: CurrentUser, db: DbDep) -> None:
     if record is None:
         raise NotFoundError("API key no encontrada.")
     if record.revoked_at is None:
-        record.revoked_at = datetime.now(timezone.utc)
+        record.revoked_at = datetime.now(UTC)
         await db.commit()

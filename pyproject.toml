@@ -32,6 +32,7 @@ dependencies = [
     "httpx>=0.28.0",
     "openpyxl>=3.1.5",
     "Pillow>=10.4.0",
+    "slowapi>=0.1.9",
 ]
 
 [project.optional-dependencies]
@@ -55,7 +56,14 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "PL"]
-ignore = ["PLR0913"]
+# PLR0913: too many args; PLR2004: magic value comparisons (fine in tests);
+# PLC0415: lazy imports are intentional (heavy OCR deps, circular avoidance);
+# PLW0603: module-level singletons use globals on purpose;
+# B904: "raise from" everywhere is noisy for a service layer with clean errors.
+ignore = ["PLR0913", "PLR2004", "PLC0415", "PLW0603", "B904"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

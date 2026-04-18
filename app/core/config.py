@@ -39,6 +39,14 @@ class Settings(BaseSettings):
 
     cors_origins: str = "*"
 
+    rate_limit_enabled: bool = True
+    rate_limit_anon_per_minute: int = 30
+    rate_limit_user_per_minute: int = 120
+    rate_limit_auth_per_minute: int = 10
+
+    input_retention_days: int = 30
+    output_retention_days: int = 90
+
     @property
     def cors_origin_list(self) -> list[str]:
         if self.cors_origins.strip() == "*":

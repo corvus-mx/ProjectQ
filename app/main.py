@@ -14,10 +14,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import api_keys, auth, conversions, health, users
+from app.api.routes import admin, api_keys, auth, conversions, health, users
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
+from app.core.rate_limit import install as install_rate_limit
 
 log = get_logger(__name__)
 STATIC_DIR = Path(__file__).parent / "static"
@@ -67,11 +68,17 @@ def create_app() -> FastAPI:
         try:
             response = await call_next(request)
             response.headers["X-Request-ID"] = request_id
-            log.info("request", method=request.method, status=response.status_code, ms=int((time.monotonic() - started) * 1000))
+            log.info(
+                "request",
+                method=request.method,
+                status=response.status_code,
+                ms=int((time.monotonic() - started) * 1000),
+            )
             return response
         finally:
             structlog.contextvars.clear_contextvars()
 
+    install_rate_limit(app)
     register_exception_handlers(app)
 
     app.include_router(health.router)
@@ -79,6 +86,7 @@ def create_app() -> FastAPI:
     app.include_router(users.router, prefix="/v1")
     app.include_router(conversions.router, prefix="/v1")
     app.include_router(api_keys.router, prefix="/v1")
+    app.include_router(admin.router, prefix="/v1")
 
     @app.get("/", include_in_schema=False)
     def _index() -> FileResponse:
